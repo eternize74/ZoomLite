@@ -1,3 +1,6 @@
+# 인증서
+openssl/
+
 # Logs
 logs
 *.log

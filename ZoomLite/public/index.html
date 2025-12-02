@@ -1,46 +1,205 @@
 <!doctype html>
 <html>
+
 <head>
   <meta charset="utf-8" />
-  <title>Zoom-Lite (1:1) — 안정화 버전</title>
+  <title>Zoom-Lite (1:1)</title>
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <style>
-    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto; margin: 20px; color:#111; }
-    .videos { display:flex; gap:12px; flex-wrap:wrap; }
-    video { width: 48%; max-width:640px; border:1px solid #ddd; border-radius:8px; background:#000; }
-    #controls { margin-top:14px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
-    progress { width:240px; }
-    input[type=file] { display: inline-block; }
-    .info { margin-top:8px; color:#333; }
-    button { padding:8px 12px; border-radius:6px; border:1px solid #ccc; background:#fff; cursor:pointer; }
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto;
+      margin: 0;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: #f0f2f5;
+    }
+
+    header {
+      padding: 10px 20px;
+      background: #fff;
+      border-bottom: 1px solid #ddd;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.2rem;
+    }
+
+    .controls {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    main {
+      flex: 1;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 20px;
+      gap: 20px;
+      overflow-y: auto;
+      background: #222;
+    }
+
+    .video-container {
+      position: relative;
+      width: 45%;
+      max-width: 640px;
+      aspect-ratio: 16/9;
+      background: #000;
+      border-radius: 8px;
+      overflow: hidden;
+      box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);
+    }
+
+    video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .label {
+      position: absolute;
+      bottom: 10px;
+      left: 10px;
+      background: rgba(0, 0, 0, 0.6);
+      color: #fff;
+      padding: 4px 8px;
+      border-radius: 4px;
+      font-size: 0.8rem;
+    }
+
+    footer {
+      height: 250px;
+      background: #fff;
+      border-top: 1px solid #ddd;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .chat-log {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .chat-log div {
+      padding: 4px 8px;
+      background: #f1f1f1;
+      border-radius: 4px;
+      max-width: 80%;
+      align-self: flex-start;
+    }
+
+    .chat-log div.me {
+      background: #e3f2fd;
+      align-self: flex-end;
+    }
+
+    .chat-input-area {
+      padding: 10px;
+      border-top: 1px solid #eee;
+      display: flex;
+      gap: 8px;
+    }
+
+    input,
+    button {
+      padding: 8px;
+      border-radius: 4px;
+      border: 1px solid #ccc;
+    }
+
+    input {
+      flex: 1;
+    }
+
+    button {
+      cursor: pointer;
+      background: #fff;
+    }
+
+    button:hover {
+      background: #f9f9f9;
+    }
+
+    #leaveBtn {
+      background-color: #ff4444;
+      color: white;
+      border: none;
+    }
+
+    #leaveBtn:hover {
+      background-color: #cc0000;
+    }
+
+    .media-controls {
+      display: flex;
+      gap: 10px;
+      padding: 10px;
+      background: #fff;
+      border-bottom: 1px solid #eee;
+      justify-content: center;
+    }
   </style>
 </head>
+
 <body>
-  <h1>Zoom-Lite — 안정화된 화면공유 포함</h1>
+  <header>
+    <h1>Zoom-Lite</h1>
+    <div class="controls">
+      <button id="createBtn">회의 생성</button>
+      <input id="joinInput" placeholder="미팅 코드 입력" style="width: 120px;" />
+      <button id="joinBtn">참가</button>
+      <button id="leaveBtn" style="display:none;">나가기</button>
+      <span id="roomInfo" style="font-weight: bold; margin-left: 10px;"></span>
+    </div>
+  </header>
 
-  <div>
-    <button id="createBtn">회의 생성</button>
-    <input id="joinInput" placeholder="미팅 코드 입력" />
-    <button id="joinBtn">참가</button>
-    <span id="roomInfo" class="info"></span>
-  </div>
-
-  <div class="videos" style="margin-top:12px;">
-    <video id="localVideo" autoplay muted playsinline></video>
-    <video id="remoteVideo" autoplay playsinline></video>
-  </div>
-
-  <div id="controls">
-    <button id="startCamBtn">카메라 켜기</button>
-    <button id="shareScreenBtn">화면 공유(창/앱 선택)</button>
-    <label>
-      파일 전송
-      <input type="file" id="fileInput">
+  <div class="media-controls">
+    <button id="startCamBtn">📷 카메라 켜기</button>
+    <button id="shareScreenBtn">🖥️ 화면 공유</button>
+    <label
+      style="display:flex; align-items:center; gap:4px; cursor:pointer; border:1px solid #ccc; padding:8px; border-radius:4px;">
+      📁 파일 전송
+      <input type="file" id="fileInput" style="display:none;">
     </label>
-    <progress id="fileProgress" value="0" max="100"></progress>
-    <div id="messages" aria-live="polite"></div>
+    <progress id="fileProgress" value="0" max="100" style="width:100px; display:none;"></progress>
   </div>
+
+  <main>
+    <div class="video-container">
+      <video id="localVideo" autoplay muted playsinline></video>
+      <div class="label">나 (Local)</div>
+    </div>
+    <div class="video-container">
+      <video id="remoteVideo" autoplay playsinline></video>
+      <div class="label">상대방 (Remote)</div>
+    </div>
+  </main>
+
+  <footer>
+    <div id="messages" class="chat-log" aria-live="polite">
+      <div style="align-self: center; background: none; color: #888;">대화 내용이 여기에 표시됩니다.</div>
+    </div>
+    <div class="chat-input-area">
+      <input id="chatInput" placeholder="메시지를 입력하세요..." />
+      <button id="sendBtn">전송</button>
+    </div>
+  </footer>
 
   <script src="/client.js"></script>
 </body>
+
 </html>
