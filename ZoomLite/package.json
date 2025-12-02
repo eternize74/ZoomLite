@@ -1,0 +1,14 @@
+{
+  "name": "zoom-lite",
+  "version": "1.0.0",
+  "description": "1:1 WebRTC minimal signaling + client (stable screen-share version)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "uuid": "^9.0.0",
+    "ws": "^8.13.0"
+  }
+}

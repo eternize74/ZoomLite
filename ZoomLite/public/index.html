@@ -1,0 +1,46 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Zoom-Lite (1:1) — 안정화 버전</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto; margin: 20px; color:#111; }
+    .videos { display:flex; gap:12px; flex-wrap:wrap; }
+    video { width: 48%; max-width:640px; border:1px solid #ddd; border-radius:8px; background:#000; }
+    #controls { margin-top:14px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+    progress { width:240px; }
+    input[type=file] { display: inline-block; }
+    .info { margin-top:8px; color:#333; }
+    button { padding:8px 12px; border-radius:6px; border:1px solid #ccc; background:#fff; cursor:pointer; }
+  </style>
+</head>
+<body>
+  <h1>Zoom-Lite — 안정화된 화면공유 포함</h1>
+
+  <div>
+    <button id="createBtn">회의 생성</button>
+    <input id="joinInput" placeholder="미팅 코드 입력" />
+    <button id="joinBtn">참가</button>
+    <span id="roomInfo" class="info"></span>
+  </div>
+
+  <div class="videos" style="margin-top:12px;">
+    <video id="localVideo" autoplay muted playsinline></video>
+    <video id="remoteVideo" autoplay playsinline></video>
+  </div>
+
+  <div id="controls">
+    <button id="startCamBtn">카메라 켜기</button>
+    <button id="shareScreenBtn">화면 공유(창/앱 선택)</button>
+    <label>
+      파일 전송
+      <input type="file" id="fileInput">
+    </label>
+    <progress id="fileProgress" value="0" max="100"></progress>
+    <div id="messages" aria-live="polite"></div>
+  </div>
+
+  <script src="/client.js"></script>
+</body>
+</html>
