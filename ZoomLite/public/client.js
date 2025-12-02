@@ -15,7 +15,7 @@ let isPolite = false;
 // Replace with TURN server in production
 const RTC_CONFIG = {
   iceServers: [
-    { urls: 'stun:stun.l.google.com:19302' }
+    //{ urls: 'stun:stun.l.google.com:19302' }
     // Example TURN (replace with your TURN): 
     // { urls: 'turn:your.turn.server:3478', username: 'user', credential: 'pass' }
   ]
@@ -140,8 +140,8 @@ $('startCamBtn').onclick = async () => {
   try {
     // 2. 권한 요청 (허용 안 된 경우)
     const constraints = {
-      video: videoDevice ? { deviceId: { exact: videoDevice.deviceId } } : true,
-      audio: audioDevice ? { deviceId: { exact: audioDevice.deviceId } } : true
+      video: videoDevice ? { deviceId: { ideal: videoDevice.deviceId } } : true,
+      audio: audioDevice ? audioDevice.length > 0 ? { deviceId: { ideal: audioDevice.deviceId } } : true : false
     };
     localStream = await navigator.mediaDevices.getUserMedia(constraints);
 
