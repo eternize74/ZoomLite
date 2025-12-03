@@ -2,6 +2,9 @@
 
 이 저장소는 1:1 웹 기반 화상회의(간이 Zoom) 기본 구현입니다.  
 
+## 메인 화면
+<img width="1080" height="902" alt="image" src="https://github.com/user-attachments/assets/d9956443-a104-4a77-9bb8-f160a845ac57" />
+
 ## 주요 기능
 - 1:1 방 개설 및 참여
 - 비디오 채팅
