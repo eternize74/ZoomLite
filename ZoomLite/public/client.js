@@ -7,6 +7,11 @@ let localStream = null;
 let roomId = null;
 let peerId = null;
 let myRole = 'Guest'; // Default role
+let isSharingScreen = false;
+
+// Stream management
+const streamTypes = new Map(); // streamId -> 'camera' | 'screen'
+const remoteStreams = new Map(); // streamId -> MediaStream
 
 // Perfect Negotiation variables
 let makingOffer = false;
@@ -126,6 +131,9 @@ function leaveRoom() {
 
   roomId = null;
   myRole = 'Guest';
+  isSharingScreen = false;
+  streamTypes.clear();
+  remoteStreams.clear();
 }
 
 // Fullscreen Toggle
@@ -207,6 +215,9 @@ $('startCamBtn').onclick = async () => {
     $('localVideo').srcObject = localStream;
     $('startCamBtn').innerText = '📷 카메라 끄기';
 
+    // Send stream info
+    sendSignal(null, { type: 'stream-info', streamId: localStream.id, contentType: 'camera' });
+
     // 4. WebRTC 연결에 스트림 추가
     if (pc) {
       localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
@@ -226,10 +237,15 @@ $('shareScreenBtn').onclick = async () => {
 
     // Show screen share in local video (optional, maybe in main area?)
     // For now, let's show it in the main area for the sender too
-    $('screenVideo').srcObject = screenStream;
-    $('screenVideo').style.display = 'block';
-    $('screenPlaceholder').style.display = 'none';
+    // Update: User wants text indication instead of mirror (avoids infinity mirror)
+    isSharingScreen = true;
+    $('screenVideo').style.display = 'none';
+    $('screenPlaceholder').innerText = '화면 공유 중입니다...';
+    $('screenPlaceholder').style.display = 'block';
     updateFullscreenBtn();
+
+    // Send stream info
+    sendSignal(null, { type: 'stream-info', streamId: screenStream.id, contentType: 'screen' });
 
     if (!pc) {
       console.log('Creating PC for screen share');
@@ -243,8 +259,10 @@ $('shareScreenBtn').onclick = async () => {
     // When screen sharing stops
     screenTrack.onended = async () => {
       console.log('Screen share ended');
+      isSharingScreen = false;
       $('screenVideo').srcObject = null;
       $('screenVideo').style.display = 'none';
+      $('screenPlaceholder').innerText = '화면 공유 대기 중...';
       $('screenPlaceholder').style.display = 'block';
       updateFullscreenBtn();
 
@@ -343,36 +361,20 @@ function createPeerConnection() {
   pc.ontrack = (event) => {
     console.log('Track received:', event.track.kind, event.streams);
     const stream = event.streams && event.streams[0];
+    if (!stream) return;
 
-    // Heuristic: If remoteVideo is empty, it's the camera.
-    // If remoteVideo is full, it's likely the screen share.
-    // Or we can check track count?
+    remoteStreams.set(stream.id, stream);
+    updateRemoteVideos();
 
-    const remoteVideo = $('remoteVideo');
-    const screenVideo = $('screenVideo');
-    const screenPlaceholder = $('screenPlaceholder');
-
-    if (!remoteVideo.srcObject) {
-      console.log('Assigning to remoteVideo (Camera)');
-      remoteVideo.srcObject = stream;
-    } else {
-      // If we already have a remote video, this must be screen share
-      // (Assuming 1 camera + 1 screen max)
-      console.log('Assigning to screenVideo (Screen Share)');
-      screenVideo.srcObject = stream;
-      screenVideo.style.display = 'block';
-      screenPlaceholder.style.display = 'none';
-      updateFullscreenBtn();
-
-      // Handle stream end
-      stream.onremovetrack = () => {
-        console.log('Screen share track removed');
-        screenVideo.srcObject = null;
-        screenVideo.style.display = 'none';
-        screenPlaceholder.style.display = 'block';
-        updateFullscreenBtn();
-      };
-    }
+    stream.onremovetrack = () => {
+      // Wait a bit to see if stream is really gone or just track removed
+      setTimeout(() => {
+        if (stream.getTracks().length === 0) {
+          remoteStreams.delete(stream.id);
+          updateRemoteVideos();
+        }
+      }, 100);
+    };
   };
 
   pc.ondatachannel = (ev) => {
@@ -442,6 +444,10 @@ async function handleSignal(from, signal) {
       } catch (e) {
         if (!ignoreOffer) console.warn(e);
       }
+    } else if (signal.type === 'stream-info') {
+      console.log('Received stream info:', signal.streamId, signal.contentType);
+      streamTypes.set(signal.streamId, signal.contentType);
+      updateRemoteVideos();
     }
   } catch (e) {
     console.error('handleSignal error', e);
@@ -520,4 +526,58 @@ function cleanupPeer() {
   dataChannel = null;
   fileChannel = null;
   peerId = null;
+  streamTypes.clear();
+  remoteStreams.clear();
+}
+
+function updateRemoteVideos() {
+  const remoteVideo = $('remoteVideo');
+  const screenVideo = $('screenVideo');
+  const screenPlaceholder = $('screenPlaceholder');
+
+  let cameraStream = null;
+  let screenStream = null;
+
+  // Assign streams based on metadata
+  remoteStreams.forEach((stream, id) => {
+    const type = streamTypes.get(id);
+    if (type === 'screen') {
+      screenStream = stream;
+    } else if (type === 'camera') {
+      cameraStream = stream;
+    } else {
+      // Fallback if no metadata yet: 
+      // If we have a screen stream already, this is camera.
+      // If we have a camera stream already, this is screen.
+      // If neither, assume camera first?
+      if (!cameraStream) cameraStream = stream;
+      else if (!screenStream) screenStream = stream;
+    }
+  });
+
+  // Update DOM
+  if (cameraStream) {
+    if (remoteVideo.srcObject !== cameraStream) {
+      remoteVideo.srcObject = cameraStream;
+    }
+  } else {
+    remoteVideo.srcObject = null;
+  }
+
+  // If I am sharing screen, don't overwrite my status text with remote screen logic
+  if (isSharingScreen) return;
+
+  if (screenStream) {
+    if (screenVideo.srcObject !== screenStream) {
+      screenVideo.srcObject = screenStream;
+      screenVideo.style.display = 'block';
+      $('screenPlaceholder').style.display = 'none';
+    }
+  } else {
+    screenVideo.srcObject = null;
+    screenVideo.style.display = 'none';
+    $('screenPlaceholder').innerText = '화면 공유 대기 중...';
+    $('screenPlaceholder').style.display = 'block';
+  }
+  updateFullscreenBtn();
 }
