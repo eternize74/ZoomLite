@@ -6,6 +6,7 @@ let fileChannel = null;
 let localStream = null;
 let roomId = null;
 let peerId = null;
+let myRole = 'Guest'; // Default role
 
 // Perfect Negotiation variables
 let makingOffer = false;
@@ -34,6 +35,7 @@ ws.addEventListener('message', async (ev) => {
     roomId = payload.roomId;
     $('roomInfo').innerText = `ROOM: ${roomId}`;
     $('leaveBtn').style.display = 'inline-block';
+    myRole = 'Host';
   } else if (type === 'joined') {
     roomId = payload.roomId;
     $('roomInfo').innerText = `Joined ${roomId}`;
@@ -66,6 +68,15 @@ $('createBtn').onclick = () => {
   $('joinBtn').disabled = true;
   $('joinInput').disabled = true;
 };
+$('joinInput').addEventListener('input', (e) => {
+  e.target.value = e.target.value.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+});
+$('joinInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    $('joinBtn').click();
+  }
+});
+
 $('joinBtn').onclick = () => {
   const v = $('joinInput').value.trim().toUpperCase();
   if (!v) return;
@@ -86,10 +97,25 @@ function leaveRoom() {
   if (localStream) {
     localStream.getTracks().forEach(track => track.stop());
     localStream = null;
+    $('startCamBtn').innerText = '📷 카메라 켜기';
+  }
+
+  // Stop screen share if active
+  const screenVideo = $('screenVideo');
+  if (screenVideo.srcObject) {
+    const tracks = screenVideo.srcObject.getTracks();
+    tracks.forEach(t => t.stop());
+    screenVideo.srcObject = null;
+    screenVideo.style.display = 'none';
+    $('screenPlaceholder').style.display = 'block';
+    updateFullscreenBtn();
   }
 
   $('localVideo').srcObject = null;
   $('remoteVideo').srcObject = null;
+  $('screenVideo').srcObject = null;
+  $('screenVideo').style.display = 'none';
+  $('screenPlaceholder').style.display = 'block';
   $('roomInfo').innerText = '';
   $('messages').innerHTML = '<div style="align-self: center; background: none; color: #888;">대화 내용이 여기에 표시됩니다.</div>';
 
@@ -99,11 +125,43 @@ function leaveRoom() {
   $('leaveBtn').style.display = 'none';
 
   roomId = null;
+  myRole = 'Guest';
+}
+
+// Fullscreen Toggle
+$('fullscreenBtn').onclick = () => {
+  const elem = $('main-screen') || document.querySelector('.main-screen');
+  if (!document.fullscreenElement) {
+    elem.requestFullscreen().catch(err => {
+      console.error(`Error attempting to enable fullscreen: ${err.message}`);
+    });
+  } else {
+    document.exitFullscreen();
+  }
+};
+
+// Update fullscreen button visibility based on screen share state
+function updateFullscreenBtn() {
+  const screenVideo = $('screenVideo');
+  const btn = $('fullscreenBtn');
+  if (screenVideo.style.display !== 'none') {
+    btn.style.display = 'block';
+  } else {
+    btn.style.display = 'none';
+  }
 }
 
 // get user media
 $('startCamBtn').onclick = async () => {
-  if (localStream) return;
+  if (localStream) {
+    // Toggle Camera
+    const videoTrack = localStream.getVideoTracks()[0];
+    if (videoTrack) {
+      videoTrack.enabled = !videoTrack.enabled;
+      $('startCamBtn').innerText = videoTrack.enabled ? '📷 카메라 끄기' : '📷 카메라 켜기';
+    }
+    return;
+  }
 
   if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
     navigator.mediaDevices.enumerateDevices()
@@ -147,6 +205,7 @@ $('startCamBtn').onclick = async () => {
 
     // 3. 비디오 태그에 스트림 연결
     $('localVideo').srcObject = localStream;
+    $('startCamBtn').innerText = '📷 카메라 끄기';
 
     // 4. WebRTC 연결에 스트림 추가
     if (pc) {
@@ -165,36 +224,34 @@ $('shareScreenBtn').onclick = async () => {
     const screenTrack = screenStream.getVideoTracks()[0];
     console.log('Got screen stream:', screenStream.id);
 
-    // Show screen share in local video
-    $('localVideo').srcObject = screenStream;
+    // Show screen share in local video (optional, maybe in main area?)
+    // For now, let's show it in the main area for the sender too
+    $('screenVideo').srcObject = screenStream;
+    $('screenVideo').style.display = 'block';
+    $('screenPlaceholder').style.display = 'none';
+    updateFullscreenBtn();
 
     if (!pc) {
       console.log('Creating PC for screen share');
       createPeerConnection();
     }
 
-    const sender = pc.getSenders().find(s => s.track && s.track.kind === 'video');
-    if (sender) {
-      console.log('Replacing track with screen track');
-      await sender.replaceTrack(screenTrack);
-    } else {
-      console.log('Adding screen track');
-      pc.addTrack(screenTrack, screenStream);
-    }
+    // Add track as a NEW track (separate stream)
+    console.log('Adding screen track as separate stream');
+    const sender = pc.addTrack(screenTrack, screenStream);
 
-    // When screen sharing stops, restore camera if available
+    // When screen sharing stops
     screenTrack.onended = async () => {
       console.log('Screen share ended');
-      if (localStream) {
-        console.log('Restoring camera track');
-        $('localVideo').srcObject = localStream; // Restore local camera view
-        const camTrack = localStream.getVideoTracks()[0];
-        const s = pc.getSenders().find(x => x.track && x.track.kind === 'video');
-        if (s && camTrack) await s.replaceTrack(camTrack);
-      } else {
-        console.log('No camera to restore');
-        $('localVideo').srcObject = null;
-      }
+      $('screenVideo').srcObject = null;
+      $('screenVideo').style.display = 'none';
+      $('screenPlaceholder').style.display = 'block';
+      updateFullscreenBtn();
+
+      // Remove track from PC
+      try {
+        pc.removeTrack(sender);
+      } catch (e) { console.warn(e); }
     };
   } catch (e) {
     console.error('getDisplayMedia failed', e);
@@ -214,17 +271,19 @@ function sendChat() {
   if (!text) return;
 
   if (dataChannel && dataChannel.readyState === 'open') {
-    dataChannel.send(text);
-    appendMessage(text, true);
+    const msg = { text, role: myRole };
+    dataChannel.send(JSON.stringify(msg));
+    appendMessage(`${text}`, true, myRole);
     input.value = '';
   } else {
     alert('채팅 연결이 되어있지 않습니다.');
   }
 }
 
-function appendMessage(msg, isMe = false) {
+function appendMessage(msg, isMe = false, role = '') {
   const el = document.createElement('div');
-  el.innerText = msg;
+  const roleLabel = role ? `[${role}] ` : '';
+  el.innerText = `${roleLabel}${msg}`;
   if (isMe) el.classList.add('me');
   $('messages').appendChild(el);
   $('messages').scrollTop = $('messages').scrollHeight;
@@ -259,7 +318,16 @@ function createPeerConnection() {
   dataChannel = pc.createDataChannel('chat');
   dataChannel.onopen = () => console.log('chat channel open');
   dataChannel.onmessage = (e) => {
-    appendMessage(`Peer: ${e.data}`);
+    try {
+      const data = JSON.parse(e.data);
+      if (data.text && data.role) {
+        appendMessage(data.text, false, data.role);
+      } else {
+        appendMessage(e.data, false);
+      }
+    } catch (err) {
+      appendMessage(`Peer: ${e.data}`, false);
+    }
   };
 
   // reliable file channel
@@ -274,20 +342,36 @@ function createPeerConnection() {
 
   pc.ontrack = (event) => {
     console.log('Track received:', event.track.kind, event.streams);
-    const remoteVideo = $('remoteVideo');
-    // If the stream is new, set it; otherwise try to add track into existing srcObject
     const stream = event.streams && event.streams[0];
-    if (stream) {
-      // prefer using the stream object directly
-      if (remoteVideo.srcObject !== stream) {
-        console.log('Setting remote video srcObject to new stream');
-        remoteVideo.srcObject = stream;
-      }
+
+    // Heuristic: If remoteVideo is empty, it's the camera.
+    // If remoteVideo is full, it's likely the screen share.
+    // Or we can check track count?
+
+    const remoteVideo = $('remoteVideo');
+    const screenVideo = $('screenVideo');
+    const screenPlaceholder = $('screenPlaceholder');
+
+    if (!remoteVideo.srcObject) {
+      console.log('Assigning to remoteVideo (Camera)');
+      remoteVideo.srcObject = stream;
     } else {
-      // Fallback: ensure remoteVideo has a MediaStream and add the track
-      console.log('Adding track to existing/new MediaStream');
-      if (!remoteVideo.srcObject) remoteVideo.srcObject = new MediaStream();
-      remoteVideo.srcObject.addTrack(event.track);
+      // If we already have a remote video, this must be screen share
+      // (Assuming 1 camera + 1 screen max)
+      console.log('Assigning to screenVideo (Screen Share)');
+      screenVideo.srcObject = stream;
+      screenVideo.style.display = 'block';
+      screenPlaceholder.style.display = 'none';
+      updateFullscreenBtn();
+
+      // Handle stream end
+      stream.onremovetrack = () => {
+        console.log('Screen share track removed');
+        screenVideo.srcObject = null;
+        screenVideo.style.display = 'none';
+        screenPlaceholder.style.display = 'block';
+        updateFullscreenBtn();
+      };
     }
   };
 
@@ -297,7 +381,16 @@ function createPeerConnection() {
       console.log('Received remote data channel "chat"');
       dataChannel = ch;
       ch.onmessage = (e) => {
-        appendMessage(e.data, false);
+        try {
+          const data = JSON.parse(e.data);
+          if (data.text && data.role) {
+            appendMessage(data.text, false, data.role);
+          } else {
+            appendMessage(e.data, false);
+          }
+        } catch (err) {
+          appendMessage(e.data, false);
+        }
       };
       ch.onopen = () => console.log('Remote chat channel open');
     } else if (ch.label === 'file') {
