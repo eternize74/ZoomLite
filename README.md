@@ -8,6 +8,7 @@
 - 화면 공유
 - 파일 전송
 - 텍스트 채팅
+- 실시간 음성-텍스트 변환 (자막)
 
 ## 포함 파일
 - `server.js` : Node.js + ws 기반 시그널링 서버
@@ -19,6 +20,7 @@
 ## 요구 사항
 - Node.js 16+ 권장
 - 브라우저: 최신 Chrome / Edge / Firefox (getDisplayMedia 지원)
+  - 실시간 자막 기능은 Chrome/Edge에서 권장 (Web Speech API 필요)
 - 운영 배포시 HTTPS + TURN 서버 필요 (coturn 권장)
 
 ## 로컬 실행

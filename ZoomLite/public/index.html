@@ -182,6 +182,63 @@
       border-bottom: 1px solid #eee;
       justify-content: center;
     }
+
+    .transcript-container {
+      height: 120px;
+      background: #fafafa;
+      border-top: 1px solid #ddd;
+      overflow-y: auto;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 0.9rem;
+    }
+
+    .transcript-item {
+      padding: 4px 8px;
+      border-radius: 4px;
+      background: #fff;
+      border-left: 3px solid #4CAF50;
+    }
+
+    .transcript-item.remote {
+      border-left-color: #2196F3;
+    }
+
+    .transcript-item .speaker {
+      font-weight: bold;
+      font-size: 0.75rem;
+      color: #666;
+      margin-right: 6px;
+    }
+
+    .transcript-item .text {
+      color: #333;
+    }
+
+    .transcript-item .text.interim {
+      color: #999;
+      font-style: italic;
+    }
+
+    .status-connected {
+      color: #4CAF50;
+      font-weight: bold;
+      margin-left: 10px;
+    }
+
+    .status-connecting {
+      color: #FF9800;
+      font-weight: bold;
+      margin-left: 10px;
+    }
+
+    .status-disconnected {
+      color: #F44336;
+      font-weight: bold;
+      margin-left: 10px;
+    }
   </style>
 </head>
 
@@ -194,12 +251,14 @@
       <button id="joinBtn">참가</button>
       <button id="leaveBtn" style="display:none;">나가기</button>
       <span id="roomInfo" style="font-weight: bold; margin-left: 10px;"></span>
+      <span id="connectionStatus" class="status-disconnected">🔴 연결 안 됨</span>
     </div>
   </header>
 
   <div class="media-controls">
     <button id="startCamBtn">📷 카메라 켜기</button>
     <button id="shareScreenBtn">🖥️ 화면 공유</button>
+    <button id="toggleSTTBtn">🎤 자막 켜기</button>
     <label
       style="display:flex; align-items:center; gap:4px; cursor:pointer; border:1px solid #ccc; padding:8px; border-radius:4px;">
       📁 파일 전송
@@ -226,6 +285,10 @@
       <button id="fullscreenBtn"
         style="position:absolute; top:10px; right:10px; background:rgba(0,0,0,0.5); color:white; border:none; padding:5px 10px; cursor:pointer; display:none;">⛶</button>
     </main>
+  </div>
+
+  <div id="transcriptContainer" class="transcript-container" style="display:none;">
+    <div style="text-align: center; color: #888; font-size: 0.85rem;">실시간 자막이 여기에 표시됩니다.</div>
   </div>
 
   <footer>

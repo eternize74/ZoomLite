@@ -45,6 +45,7 @@ wss.on('connection', (ws) => {
             rooms.set(roomId, { creator: ws, peers: new Map([[ws.id, ws]]) });
             ws.roomId = roomId;
             send(ws, 'room-created', { roomId });
+            console.log(`room-created: ${roomId}`);
             return;
         }
 
@@ -63,6 +64,7 @@ wss.on('connection', (ws) => {
                 if (peer !== ws) send(peer, 'peer-joined', { peerId: ws.id });
             });
             send(ws, 'joined', { roomId });
+            console.log(`peer-joined: ${roomId}`);
             return;
         }
 

@@ -9,6 +9,14 @@ let peerId = null;
 let myRole = 'Guest'; // Default role
 let isSharingScreen = false;
 
+// Speech Recognition
+let recognition = null;
+let isSTTEnabled = false;
+let lastTranscriptId = 0;
+
+// Connection state tracking
+let dataChannelState = 'closed'; // 'closed' | 'open'
+
 // Stream management
 const streamTypes = new Map(); // streamId -> 'camera' | 'screen'
 const remoteStreams = new Map(); // streamId -> MediaStream
@@ -28,6 +36,22 @@ const RTC_CONFIG = {
 };
 
 const $ = id => document.getElementById(id);
+
+function updateConnectionStatus() {
+  const indicator = $('connectionStatus');
+  if (!indicator) return;
+
+  if (pc && pc.connectionState === 'connected' && dataChannelState === 'open') {
+    indicator.innerText = '🟢 연결됨';
+    indicator.className = 'status-connected';
+  } else if (pc && (pc.connectionState === 'connecting' || pc.connectionState === 'new')) {
+    indicator.innerText = '🟡 연결 중...';
+    indicator.className = 'status-connecting';
+  } else {
+    indicator.innerText = '🔴 연결 안 됨';
+    indicator.className = 'status-disconnected';
+  }
+}
 
 ws.addEventListener('open', () => console.log('ws open'));
 ws.addEventListener('close', () => console.log('ws closed'));
@@ -288,13 +312,25 @@ function sendChat() {
   const text = input.value.trim();
   if (!text) return;
 
-  if (dataChannel && dataChannel.readyState === 'open') {
+  if (!dataChannel) {
+    alert('데이터 채널이 생성되지 않았습니다. 잠시 후 다시 시도해주세요.');
+    return;
+  }
+
+  if (dataChannel.readyState !== 'open') {
+    alert(`채팅 연결이 되어있지 않습니다. 상태: ${dataChannel.readyState}`);
+    console.warn('DataChannel state:', dataChannel.readyState);
+    return;
+  }
+
+  try {
     const msg = { text, role: myRole };
     dataChannel.send(JSON.stringify(msg));
     appendMessage(`${text}`, true, myRole);
     input.value = '';
-  } else {
-    alert('채팅 연결이 되어있지 않습니다.');
+  } catch (error) {
+    console.error('Failed to send chat:', error);
+    alert('메시지 전송 실패: ' + error.message);
   }
 }
 
@@ -312,6 +348,175 @@ $('fileInput').onchange = (e) => {
   if (!file) return;
   sendFile(file);
 };
+
+// Helper function to setup data channel event handlers
+function setupDataChannel(channel, label) {
+  channel.onopen = () => {
+    console.log(`${label} channel opened`);
+    if (label === 'chat') {
+      dataChannelState = 'open';
+      updateConnectionStatus();
+    }
+  };
+
+  channel.onclose = () => {
+    console.log(`${label} channel closed`);
+    if (label === 'chat') {
+      dataChannelState = 'closed';
+      updateConnectionStatus();
+    }
+  };
+
+  channel.onerror = (err) => {
+    console.error(`${label} channel error:`, err);
+  };
+
+  // Set message handler for chat channel
+  if (label === 'chat') {
+    channel.onmessage = (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        if (data.type === 'transcript') {
+          appendTranscript(data.text, false, true);
+        } else if (data.text && data.role) {
+          appendMessage(data.text, false, data.role);
+        } else {
+          appendMessage(e.data, false);
+        }
+      } catch (err) {
+        appendMessage(`Peer: ${e.data}`, false);
+      }
+    };
+  }
+}
+
+// STT Toggle
+$('toggleSTTBtn').onclick = () => {
+  if (isSTTEnabled) {
+    stopSTT();
+  } else {
+    startSTT();
+  }
+};
+
+function startSTT() {
+  // Check browser support
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition) {
+    alert('이 브라우저는 음성 인식을 지원하지 않습니다. Chrome 또는 Edge를 사용해주세요.');
+    return;
+  }
+
+  recognition = new SpeechRecognition();
+  recognition.lang = 'ko-KR';
+  recognition.continuous = true;
+  recognition.interimResults = true;
+
+  recognition.onresult = (event) => {
+    const result = event.results[event.results.length - 1];
+    const transcript = result[0].transcript;
+    const isFinal = result.isFinal;
+
+    // Display locally
+    appendTranscript(transcript, true, isFinal);
+
+    // Send to remote peer if final
+    if (isFinal && dataChannel && dataChannel.readyState === 'open') {
+      dataChannel.send(JSON.stringify({
+        type: 'transcript',
+        text: transcript,
+        role: myRole
+      }));
+    }
+  };
+
+  recognition.onerror = (event) => {
+    console.error('Speech recognition error:', event.error);
+    if (event.error === 'no-speech') {
+      // Just continue, this is normal
+      return;
+    }
+    if (event.error === 'not-allowed') {
+      alert('마이크 권한이 필요합니다. 브라우저 설정에서 마이크 권한을 허용해주세요.');
+      stopSTT();
+    }
+  };
+
+  recognition.onend = () => {
+    // Auto-restart if still enabled
+    if (isSTTEnabled) {
+      try {
+        recognition.start();
+      } catch (e) {
+        console.warn('Failed to restart recognition:', e);
+      }
+    }
+  };
+
+  try {
+    recognition.start();
+    isSTTEnabled = true;
+    $('toggleSTTBtn').innerText = '🎤 자막 끄기';
+    $('transcriptContainer').style.display = 'flex';
+  } catch (e) {
+    console.error('Failed to start recognition:', e);
+    alert('음성 인식을 시작할 수 없습니다: ' + e.message);
+  }
+}
+
+function stopSTT() {
+  if (recognition) {
+    recognition.stop();
+    recognition = null;
+  }
+  isSTTEnabled = false;
+  $('toggleSTTBtn').innerText = '🎤 자막 켜기';
+}
+
+function appendTranscript(text, isLocal = true, isFinal = true) {
+  const container = $('transcriptContainer');
+
+  // For interim results, update the last item if it's also interim
+  if (!isFinal && isLocal) {
+    const items = container.querySelectorAll('.transcript-item.local');
+    const lastItem = items[items.length - 1];
+    if (lastItem && lastItem.dataset.interim === 'true') {
+      const textSpan = lastItem.querySelector('.text');
+      textSpan.innerText = text;
+      return;
+    }
+  }
+
+  const item = document.createElement('div');
+  item.className = `transcript-item ${isLocal ? 'local' : 'remote'}`;
+  item.dataset.interim = !isFinal;
+
+  const speaker = document.createElement('span');
+  speaker.className = 'speaker';
+  speaker.innerText = isLocal ? '나:' : '상대방:';
+
+  const textSpan = document.createElement('span');
+  textSpan.className = `text ${!isFinal ? 'interim' : ''}`;
+  textSpan.innerText = text;
+
+  item.appendChild(speaker);
+  item.appendChild(textSpan);
+  container.appendChild(item);
+
+  // Auto-scroll
+  container.scrollTop = container.scrollHeight;
+
+  // If this is a final result, remove the interim flag from previous item
+  if (isFinal && isLocal) {
+    const items = container.querySelectorAll('.transcript-item.local');
+    if (items.length > 1) {
+      const prevItem = items[items.length - 2];
+      if (prevItem && prevItem.dataset.interim === 'true') {
+        prevItem.remove();
+      }
+    }
+  }
+}
 
 /* ---- WebRTC ---- */
 
@@ -332,26 +537,28 @@ function createPeerConnection() {
     }
   };
 
-  // data channel for chat
-  dataChannel = pc.createDataChannel('chat');
-  dataChannel.onopen = () => console.log('chat channel open');
-  dataChannel.onmessage = (e) => {
-    try {
-      const data = JSON.parse(e.data);
-      if (data.text && data.role) {
-        appendMessage(data.text, false, data.role);
-      } else {
-        appendMessage(e.data, false);
-      }
-    } catch (err) {
-      appendMessage(`Peer: ${e.data}`, false);
+  // Connection state monitoring
+  pc.onconnectionstatechange = () => {
+    console.log('Connection state:', pc.connectionState);
+    updateConnectionStatus();
+
+    if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
+      console.warn('Connection failed or disconnected');
     }
   };
+
+  pc.oniceconnectionstatechange = () => {
+    console.log('ICE connection state:', pc.iceConnectionState);
+  };
+
+  // data channel for chat
+  dataChannel = pc.createDataChannel('chat');
+  setupDataChannel(dataChannel, 'chat');
 
   // reliable file channel
   fileChannel = pc.createDataChannel('file');
   fileChannel.binaryType = 'arraybuffer';
-  fileChannel.onopen = () => console.log('file channel open');
+  setupDataChannel(fileChannel, 'file');
   fileChannel.onmessage = onFileMessage;
 
   pc.onicecandidate = (evt) => {
@@ -379,24 +586,15 @@ function createPeerConnection() {
 
   pc.ondatachannel = (ev) => {
     const ch = ev.channel;
+    console.log('Received remote data channel:', ch.label);
+
     if (ch.label === 'chat') {
-      console.log('Received remote data channel "chat"');
       dataChannel = ch;
-      ch.onmessage = (e) => {
-        try {
-          const data = JSON.parse(e.data);
-          if (data.text && data.role) {
-            appendMessage(data.text, false, data.role);
-          } else {
-            appendMessage(e.data, false);
-          }
-        } catch (err) {
-          appendMessage(e.data, false);
-        }
-      };
-      ch.onopen = () => console.log('Remote chat channel open');
+      setupDataChannel(ch, 'chat');
     } else if (ch.label === 'file') {
+      fileChannel = ch;
       ch.binaryType = 'arraybuffer';
+      setupDataChannel(ch, 'file');
       ch.onmessage = onFileMessage;
     }
   };
