@@ -84,10 +84,10 @@ ws.addEventListener('message', async (ev) => {
     const { from, signal } = payload;
     handleSignal(from, signal);
   } else if (type === 'peer-left') {
-    $('messages').innerText = 'Peer left';
+    appendConversationItem('Peer left', 'chat', false, true);
     cleanupPeer();
   } else if (type === 'error') {
-    $('messages').innerText = payload.message;
+    appendConversationItem(payload.message, 'chat', false, true);
   }
 });
 
@@ -151,7 +151,10 @@ function leaveRoom() {
   $('screenVideo').style.display = 'none';
   $('screenPlaceholder').style.display = 'block';
   $('roomInfo').innerText = '';
-  $('messages').innerHTML = '<div style="align-self: center; background: none; color: #888;">대화 내용이 여기에 표시됩니다.</div>';
+
+  // 대화창 초기화
+  const container = $('conversationContainer');
+  container.innerHTML = '<div class="placeholder-text">대화 및 자막 내용이 여기에 표시됩니다.</div>';
 
   $('createBtn').disabled = false;
   $('joinBtn').disabled = false;
@@ -209,7 +212,7 @@ $('startCamBtn').onclick = async () => {
       .then(devices => console.log(devices))
       .catch(err => console.error(err));
   } else {
-    $('messages').innerText = "mediaDevices API not supported in this browser/environment";
+    appendConversationItem("mediaDevices API not supported in this browser/environment", 'chat', true, true);
     return;
   }
 
@@ -257,7 +260,7 @@ $('startCamBtn').onclick = async () => {
     }
   } catch (e) {
     console.error('getUserMedia failed', e);
-    $('messages').innerText = '카메라/마이크 접근 실패';
+    appendConversationItem('카메라/마이크 접근 실패', 'chat', true, true);
   }
 };
 
@@ -306,7 +309,7 @@ $('shareScreenBtn').onclick = async () => {
     };
   } catch (e) {
     console.error('getDisplayMedia failed', e);
-    $('messages').innerText = '화면 공유 실패 또는 취소됨';
+    appendConversationItem('화면 공유 실패 또는 취소됨', 'chat', true, true);
   }
 };
 
@@ -335,21 +338,15 @@ function sendChat() {
   try {
     const msg = { text, role: myRole };
     dataChannel.send(JSON.stringify(msg));
-    appendMessage(`${text}`, true, myRole);
+
+    // 통합 대화창에 추가
+    appendConversationItem(text, 'chat', true, true);
+
     input.value = '';
   } catch (error) {
     console.error('Failed to send chat:', error);
     alert('메시지 전송 실패: ' + error.message);
   }
-}
-
-function appendMessage(msg, isMe = false, role = '') {
-  const el = document.createElement('div');
-  const roleLabel = role ? `[${role}] ` : '';
-  el.innerText = `${roleLabel}${msg}`;
-  if (isMe) el.classList.add('me');
-  $('messages').appendChild(el);
-  $('messages').scrollTop = $('messages').scrollHeight;
 }
 
 $('fileInput').onchange = (e) => {
@@ -386,14 +383,17 @@ function setupDataChannel(channel, label) {
       try {
         const data = JSON.parse(e.data);
         if (data.type === 'transcript') {
-          appendTranscript(data.text, false, true);
+          // STT message
+          appendConversationItem(data.text, 'stt', false, true);
         } else if (data.text && data.role) {
-          appendMessage(data.text, false, data.role);
+          // Chat message
+          appendConversationItem(data.text, 'chat', false, true);
         } else {
-          appendMessage(e.data, false);
+          // Fallback
+          appendConversationItem(e.data, 'chat', false, true);
         }
       } catch (err) {
-        appendMessage(`Peer: ${e.data}`, false);
+        appendConversationItem(e.data, 'chat', false, true);
       }
     };
   }
@@ -466,7 +466,7 @@ function startSTT() {
     recognition.start();
     isSTTEnabled = true;
     $('toggleSTTBtn').innerText = '🎤 자막 끄기';
-    $('transcriptContainer').style.display = 'flex';
+    // $('transcriptContainer') removed, conversationContainer is always visible or managed elsewhere
   } catch (e) {
     console.error('Failed to start recognition:', e);
     alert('음성 인식을 시작할 수 없습니다: ' + e.message);
@@ -482,58 +482,115 @@ function stopSTT() {
   $('toggleSTTBtn').innerText = '🎤 자막 켜기';
 }
 
-function appendTranscript(text, isLocal = true, isFinal = true) {
-  const container = $('transcriptContainer');
+// Helper to generate unique IDs
+function generateId() {
+  return Date.now().toString(36) + Math.random().toString(36).substr(2);
+}
 
-  // For interim results, update the last item if it's also interim
-  if (!isFinal && isLocal) {
-    const items = container.querySelectorAll('.transcript-item.local');
-    const lastItem = items[items.length - 1];
-    if (lastItem && lastItem.dataset.interim === 'true') {
-      const textSpan = lastItem.querySelector('.text');
-      textSpan.innerText = text;
+/**
+ * 대화 내용 추가 (STT 또는 채팅)
+ * @param {string} text - 대화 내용
+ * @param {string} type - 'stt' | 'chat'
+ * @param {boolean} isLocal - 본인 여부
+ * @param {boolean} isFinal - STT 최종 결과 여부 (채팅은 항상 true)
+ */
+function appendConversationItem(text, type, isLocal = true, isFinal = true) {
+  const container = $('conversationContainer');
+  const placeholder = container.querySelector('.placeholder-text');
+  if (placeholder) placeholder.style.display = 'none';
+
+  // 1. Interim STT 처리 (기존 항목 업데이트)
+  if (type === 'stt' && !isFinal && isLocal) {
+    const lastItem = container.lastElementChild;
+    if (lastItem && lastItem.dataset.type === 'stt' && lastItem.dataset.interim === 'true' && lastItem.classList.contains('local')) {
+      const contentDiv = lastItem.querySelector('.content');
+      contentDiv.innerText = text;
       return;
     }
   }
 
+  // 2. 새로운 항목 생성
   const item = document.createElement('div');
-  item.className = `transcript-item ${isLocal ? 'local' : 'remote'}`;
+  item.className = `conversation-item ${type} ${isLocal ? 'local' : 'remote'}`;
+  item.dataset.type = type;
   item.dataset.interim = !isFinal;
 
-  const speaker = document.createElement('span');
-  speaker.className = 'speaker';
-  speaker.innerText = isLocal ? '나:' : '상대방:';
-
-  const textSpan = document.createElement('span');
-  textSpan.className = `text ${!isFinal ? 'interim' : ''}`;
-  textSpan.innerText = text;
-
-  item.appendChild(speaker);
-  item.appendChild(textSpan);
-  container.appendChild(item);
-
-  // Auto-scroll
-  container.scrollTop = container.scrollHeight;
-
-  // 최종 결과만 저장 (회의록 생성용)
   if (isFinal) {
+    const id = generateId();
+    item.dataset.id = id;
+
+    // 데이터 저장
     transcripts.push({
+      id: id,
+      type: type, // 'stt' or 'chat'
       speaker: isLocal ? myRole : (myRole === 'Host' ? 'Guest' : 'Host'),
       text: text,
       timestamp: Date.now()
     });
   }
 
-  // If this is a final result, remove the interim flag from previous item
-  if (isFinal && isLocal) {
-    const items = container.querySelectorAll('.transcript-item.local');
-    if (items.length > 1) {
-      const prevItem = items[items.length - 2];
-      if (prevItem && prevItem.dataset.interim === 'true') {
-        prevItem.remove();
+  // 3. 내부 요소 구성
+  const header = document.createElement('span');
+  header.className = 'header';
+  const speakerName = isLocal ? '나' : (myRole === 'Host' ? 'Guest' : 'Host');
+  header.innerText = `${speakerName} (${type === 'stt' ? '자막' : '채팅'}):`;
+
+  const content = document.createElement('div');
+  content.className = `content ${!isFinal ? 'interim' : ''}`;
+  content.innerText = text;
+
+  // 최종 결과만 편집 가능
+  if (isFinal) {
+    content.contentEditable = true;
+
+    // 편집 이벤트 리스너: 내용 수정 시 데이터 업데이트
+    content.addEventListener('blur', (e) => {
+      const newText = e.target.innerText.trim();
+      const itemId = item.dataset.id;
+
+      // 데이터 배열 업데이트
+      const dataIndex = transcripts.findIndex(t => t.id === itemId);
+      if (dataIndex !== -1) {
+        if (newText) {
+          transcripts[dataIndex].text = newText;
+          console.log(`[수정됨] ID: ${itemId}, Text: ${newText}`);
+        } else {
+          // 내용이 비어있으면 삭제할지 고민, 일단 유지
+          // transcripts.splice(dataIndex, 1);
+          // item.remove();
+        }
       }
-    }
+    });
+
+    // 엔터키 입력 시 줄바꿈 대신 포커스 아웃 (선택사항)
+    content.addEventListener('keydown', (e) => {
+      // Shift+Enter는 줄바꿈 허용, Enter는 편집 종료
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        content.blur();
+      }
+    });
   }
+
+  item.appendChild(header);
+  item.appendChild(content);
+  container.appendChild(item);
+
+  // 4. 스크롤 하단 이동
+  container.scrollTop = container.scrollHeight;
+
+  // 5. STT Interim 정리 (이전의 interim 항목 있다면 제거)
+  if (type === 'stt' && isFinal && isLocal) {
+    const items = container.querySelectorAll('.conversation-item.stt.local[data-interim="true"]');
+    items.forEach(el => {
+      if (el !== item) el.remove();
+    });
+  }
+}
+
+// 하위 호환성을 위해 기존 함수명을 유지하되 새 로직으로 연결
+function appendTranscript(text, isLocal = true, isFinal = true) {
+  appendConversationItem(text, 'stt', isLocal, isFinal);
 }
 
 /* ---- WebRTC ---- */

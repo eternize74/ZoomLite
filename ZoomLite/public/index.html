@@ -183,8 +183,9 @@
       justify-content: center;
     }
 
-    .transcript-container {
-      height: 120px;
+    /* Unified Conversation Container */
+    .conversation-container {
+      height: 200px;
       background: #fafafa;
       border-top: 1px solid #ddd;
       overflow-y: auto;
@@ -195,29 +196,74 @@
       font-size: 0.9rem;
     }
 
-    .transcript-item {
-      padding: 4px 8px;
+    .placeholder-text {
+      text-align: center;
+      color: #888;
+      font-size: 0.85rem;
+      margin-top: 20px;
+    }
+
+    .conversation-item {
+      padding: 6px 10px;
       border-radius: 4px;
       background: #fff;
-      border-left: 3px solid #4CAF50;
+      border-left: 3px solid #ccc;
+      transition: background-color 0.2s;
     }
 
-    .transcript-item.remote {
+    /* STT Style */
+    .conversation-item.stt {
+      border-left-color: #4CAF50;
+      /* Green for STT */
+    }
+
+    .conversation-item.stt.remote {
       border-left-color: #2196F3;
+      /* Blue for Remote STT */
     }
 
-    .transcript-item .speaker {
+    /* Chat Style */
+    .conversation-item.chat {
+      border-left-color: #FF9800;
+      /* Orange for Chat */
+      background-color: #fff8e1;
+    }
+
+    .conversation-item.chat.remote {
+      border-left-color: #9C27B0;
+      /* Purple for Remote Chat */
+      background-color: #f3e5f5;
+    }
+
+    /* Editable Styling */
+    .conversation-item .content {
+      color: #333;
+      outline: none;
+      /* Remove outline on focus */
+      cursor: text;
+    }
+
+    .conversation-item .content:hover {
+      background-color: rgba(0, 0, 0, 0.03);
+      /* slight highlight to indicate editable */
+    }
+
+    .conversation-item .content:focus {
+      background-color: #fff;
+      box-shadow: 0 0 0 2px rgba(33, 150, 243, 0.2);
+      border-radius: 2px;
+    }
+
+    .conversation-item .header {
       font-weight: bold;
       font-size: 0.75rem;
       color: #666;
       margin-right: 6px;
+      margin-bottom: 2px;
+      display: block;
     }
 
-    .transcript-item .text {
-      color: #333;
-    }
-
-    .transcript-item .text.interim {
+    .conversation-item .text.interim {
       color: #999;
       font-style: italic;
     }
@@ -425,14 +471,12 @@
     </main>
   </div>
 
-  <div id="transcriptContainer" class="transcript-container" style="display:none;">
-    <div style="text-align: center; color: #888; font-size: 0.85rem;">실시간 자막이 여기에 표시됩니다.</div>
+  <!-- Unified Conversation Area -->
+  <div id="conversationContainer" class="conversation-container">
+    <div class="placeholder-text">대화 및 자막 내용이 여기에 표시됩니다.</div>
   </div>
 
   <footer>
-    <div id="messages" class="chat-log" aria-live="polite">
-      <div style="align-self: center; background: none; color: #888;">대화 내용이 여기에 표시됩니다.</div>
-    </div>
     <div class="chat-input-area">
       <input id="chatInput" placeholder="메시지를 입력하세요..." />
       <button id="sendBtn">전송</button>
