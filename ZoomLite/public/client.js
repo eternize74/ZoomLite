@@ -13,6 +13,7 @@ let isSharingScreen = false;
 let recognition = null;
 let isSTTEnabled = false;
 let lastTranscriptId = 0;
+let transcripts = []; // 전사 내용 저장 (회의록 생성용)
 
 // Connection state tracking
 let dataChannelState = 'closed'; // 'closed' | 'open'
@@ -29,7 +30,9 @@ let isPolite = false;
 // Replace with TURN server in production
 const RTC_CONFIG = {
   iceServers: [
-    //{ urls: 'stun:stun.l.google.com:19302' }
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' }
     // Example TURN (replace with your TURN): 
     // { urls: 'turn:your.turn.server:3478', username: 'user', credential: 'pass' }
   ]
@@ -65,6 +68,8 @@ ws.addEventListener('message', async (ev) => {
     $('roomInfo').innerText = `ROOM: ${roomId}`;
     $('leaveBtn').style.display = 'inline-block';
     myRole = 'Host';
+    // 호스트는 회의록 생성 버튼 표시
+    $('generateMinutesBtn').style.display = 'inline-block';
   } else if (type === 'joined') {
     roomId = payload.roomId;
     $('roomInfo').innerText = `Joined ${roomId}`;
@@ -158,6 +163,10 @@ function leaveRoom() {
   isSharingScreen = false;
   streamTypes.clear();
   remoteStreams.clear();
+  transcripts = []; // 전사 내용 초기화
+
+  // 회의록 생성 버튼 숨김
+  $('generateMinutesBtn').style.display = 'none';
 }
 
 // Fullscreen Toggle
@@ -506,6 +515,15 @@ function appendTranscript(text, isLocal = true, isFinal = true) {
   // Auto-scroll
   container.scrollTop = container.scrollHeight;
 
+  // 최종 결과만 저장 (회의록 생성용)
+  if (isFinal) {
+    transcripts.push({
+      speaker: isLocal ? myRole : (myRole === 'Host' ? 'Guest' : 'Host'),
+      text: text,
+      timestamp: Date.now()
+    });
+  }
+
   // If this is a final result, remove the interim flag from previous item
   if (isFinal && isLocal) {
     const items = container.querySelectorAll('.transcript-item.local');
@@ -523,7 +541,6 @@ function appendTranscript(text, isLocal = true, isFinal = true) {
 function createPeerConnection() {
   pc = new RTCPeerConnection(RTC_CONFIG);
 
-  // Ensure negotiationneeded handler exists for addTrack/replaceTrack cases
   // Ensure negotiationneeded handler exists for addTrack/replaceTrack cases
   pc.onnegotiationneeded = async () => {
     try {
@@ -779,3 +796,105 @@ function updateRemoteVideos() {
   }
   updateFullscreenBtn();
 }
+
+/* ---- 회의록 생성 ---- */
+
+/**
+ * 회의록 생성 버튼 클릭 핸들러
+ * 호스트만 사용 가능, STT 전사 내용을 서버로 전송하여 회의록 생성
+ */
+async function generateMeetingMinutes() {
+  // 권한 확인
+  if (myRole !== 'Host') {
+    alert('회의록 생성은 호스트만 사용할 수 있습니다.');
+    return;
+  }
+
+  // 회의실 확인
+  if (!roomId) {
+    alert('회의에 참가한 후 사용해주세요.');
+    return;
+  }
+
+  // 전사 내용 확인
+  if (transcripts.length === 0) {
+    alert('전사 내용이 없습니다.\nSTT 기능을 활성화하고 대화를 진행한 후 다시 시도해주세요.');
+    return;
+  }
+
+  const btn = $('generateMinutesBtn');
+  const originalText = btn.innerText;
+
+  try {
+    // 로딩 상태
+    btn.disabled = true;
+    btn.innerText = '⏳ 회의록 생성 중...';
+
+    console.log(`[회의록] 생성 요청 - Room: ${roomId}, Transcripts: ${transcripts.length}개`);
+
+    // 서버에 회의록 생성 요청
+    const response = await fetch('/api/generate-minutes', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        roomId: roomId,
+        transcripts: transcripts
+      })
+    });
+
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+      throw new Error(data.error || '회의록 생성 실패');
+    }
+
+    console.log('[회의록] 생성 완료');
+
+    // 회의록 다운로드
+    downloadMinutes(data.minutes, roomId);
+
+    alert('회의록이 생성되었습니다!');
+  } catch (error) {
+    console.error('[회의록] 생성 실패:', error);
+    alert(`회의록 생성 실패:\n${error.message}`);
+  } finally {
+    // 버튼 복원
+    btn.disabled = false;
+    btn.innerText = originalText;
+  }
+}
+
+/**
+ * 생성된 회의록을 마크다운 파일로 다운로드
+ * @param {string} minutes - 회의록 내용
+ * @param {string} roomId - 회의실 ID
+ */
+function downloadMinutes(minutes, roomId) {
+  const now = new Date();
+  const dateStr = now.toISOString().slice(0, 10); // YYYY-MM-DD
+  const timeStr = now.toTimeString().slice(0, 5).replace(':', '-'); // HH-MM
+  const filename = `회의록_${roomId}_${dateStr}_${timeStr}.md`;
+
+  const blob = new Blob([minutes], { type: 'text/markdown;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+
+  console.log(`[회의록] 다운로드 완료: ${filename}`);
+}
+
+// 회의록 생성 버튼 이벤트 리스너 (DOMContentLoaded 후 등록)
+document.addEventListener('DOMContentLoaded', () => {
+  const btn = $('generateMinutesBtn');
+  if (btn) {
+    btn.onclick = generateMeetingMinutes;
+  }
+});
+
