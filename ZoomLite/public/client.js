@@ -852,10 +852,10 @@ async function generateMeetingMinutes() {
 
     console.log('[회의록] 생성 완료');
 
-    // 회의록 다운로드
-    downloadMinutes(data.minutes, roomId);
+    // 회의록 모달로 표시
+    showMinutesModal(data.minutes, roomId);
 
-    alert('회의록이 생성되었습니다!');
+    // alert('회의록이 생성되었습니다!');
   } catch (error) {
     console.error('[회의록] 생성 실패:', error);
     alert(`회의록 생성 실패:\n${error.message}`);
@@ -867,36 +867,109 @@ async function generateMeetingMinutes() {
 }
 
 /**
- * 생성된 회의록을 마크다운 파일로 다운로드
+ * 회의록을 모달 창에 표시
  * @param {string} minutes - 회의록 내용
  * @param {string} roomId - 회의실 ID
  */
-function downloadMinutes(minutes, roomId) {
+function showMinutesModal(minutes, roomId) {
+  const modal = $('minutesModal');
+  const textarea = $('minutesTextarea');
+
+  // 회의록 내용 설정
+  textarea.value = minutes;
+
+  // 모달 표시
+  modal.style.display = 'block';
+
+  // roomId 저장 (저장 시 사용)
+  modal.dataset.roomId = roomId;
+
+  console.log('[회의록] 모달 표시');
+}
+
+/**
+ * 회의록 저장 (서버를 통한 다운로드)
+ */
+async function saveMinutes() {
+  const modal = $('minutesModal');
+  const textarea = $('minutesTextarea');
+  const roomId = modal.dataset.roomId;
+  const minutes = textarea.value;
+
   const now = new Date();
   const dateStr = now.toISOString().slice(0, 10); // YYYY-MM-DD
   const timeStr = now.toTimeString().slice(0, 5).replace(':', '-'); // HH-MM
   const filename = `회의록_${roomId}_${dateStr}_${timeStr}.md`;
 
-  // UTF-8 BOM 추가하여 한글 깨짐 방지
-  const BOM = '\uFEFF';
-  const blob = new Blob([BOM + minutes], { type: 'text/markdown;charset=utf-8' });
+  try {
+    console.log('[회의록] 서버를 통한 다운로드 시작...');
 
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.style.display = 'none';
-  a.href = url;
-  a.download = filename;
+    // 서버에 다운로드 요청
+    const response = await fetch('/api/download-minutes', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        minutes: minutes,
+        filename: filename
+      })
+    });
 
-  document.body.appendChild(a);
-  a.click();
+    if (!response.ok) {
+      throw new Error('서버 다운로드 실패');
+    }
 
-  // 정리
-  setTimeout(() => {
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  }, 100);
+    // Blob으로 받아서 다운로드
+    const blob = await response.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.style.display = 'none';
+    a.href = url;
+    a.download = filename;
 
-  console.log(`[회의록] 다운로드 완료: ${filename}`);
+    document.body.appendChild(a);
+    a.click();
+
+    setTimeout(() => {
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+    }, 100);
+
+    console.log(`[회의록] 다운로드 완료: ${filename}`);
+    alert(`회의록이 다운로드되었습니다!\n파일명: ${filename}\n\n다운로드 폴더를 확인해주세요.`);
+
+    closeMinutesModal();
+  } catch (error) {
+    console.error('[회의록] 다운로드 실패:', error);
+    alert(`다운로드 실패: ${error.message}\n\n"📋 복사" 버튼을 사용해주세요.`);
+  }
+}
+
+/**
+ * 모달 닫기
+ */
+function closeMinutesModal() {
+  const modal = $('minutesModal');
+  modal.style.display = 'none';
+  console.log('[회의록] 모달 닫기');
+}
+
+/**
+ * 클립보드에 텍스트 복사
+ * @param {string} text - 복사할 텍스트
+ * @param {string} filename - 파일명 (안내용)
+ */
+function copyToClipboard(text, filename) {
+  navigator.clipboard.writeText(text)
+    .then(() => {
+      alert(`회의록이 클립보드에 복사되었습니다!\n\n메모장을 열고 붙여넣기(Ctrl+V)한 후\n"${filename}" 이름으로 저장하세요.`);
+      closeMinutesModal();
+    })
+    .catch(err => {
+      console.error('[클립보드] 복사 실패:', err);
+      alert('클립보드 복사 실패. 텍스트를 직접 선택하여 복사해주세요.');
+    });
 }
 
 // 회의록 생성 버튼 이벤트 리스너 (DOMContentLoaded 후 등록)
@@ -904,6 +977,46 @@ document.addEventListener('DOMContentLoaded', () => {
   const btn = $('generateMinutesBtn');
   if (btn) {
     btn.onclick = generateMeetingMinutes;
+  }
+
+  // 모달 버튼 이벤트 리스너
+  const saveBtn = $('saveMinutesBtn');
+  const copyBtn = $('copyMinutesBtn');
+  const cancelBtn = $('cancelMinutesBtn');
+  const closeBtn = $('closeModal');
+  const modal = $('minutesModal');
+
+  if (saveBtn) {
+    saveBtn.onclick = saveMinutes;
+  }
+
+  if (copyBtn) {
+    copyBtn.onclick = () => {
+      const textarea = $('minutesTextarea');
+      const roomId = modal.dataset.roomId;
+      const now = new Date();
+      const dateStr = now.toISOString().slice(0, 10);
+      const timeStr = now.toTimeString().slice(0, 5).replace(':', '-');
+      const filename = `회의록_${roomId}_${dateStr}_${timeStr}.md`;
+      copyToClipboard(textarea.value, filename);
+    };
+  }
+
+  if (cancelBtn) {
+    cancelBtn.onclick = closeMinutesModal;
+  }
+
+  if (closeBtn) {
+    closeBtn.onclick = closeMinutesModal;
+  }
+
+  // 모달 외부 클릭 시 닫기
+  if (modal) {
+    modal.onclick = (e) => {
+      if (e.target === modal) {
+        closeMinutesModal();
+      }
+    };
   }
 });
 

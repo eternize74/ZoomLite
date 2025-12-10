@@ -78,6 +78,39 @@ app.get('/api/ollama-status', async (req, res) => {
     }
 });
 
+// 회의록 파일 다운로드 API
+app.post('/api/download-minutes', (req, res) => {
+    try {
+        const { minutes, filename } = req.body;
+
+        if (!minutes || !filename) {
+            return res.status(400).json({
+                success: false,
+                error: '회의록 내용과 파일명이 필요합니다.'
+            });
+        }
+
+        console.log(`[API] 회의록 다운로드 - 파일명: ${filename}`);
+
+        // UTF-8 BOM 추가 (한글 깨짐 방지)
+        const BOM = '\uFEFF';
+        const content = BOM + minutes;
+
+        // 응답 헤더 설정
+        res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+        res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(filename)}"`);
+        res.send(content);
+
+        console.log(`[API] 회의록 다운로드 완료 - ${filename}`);
+    } catch (error) {
+        console.error('[API] 회의록 다운로드 실패:', error.message);
+        res.status(500).json({
+            success: false,
+            error: error.message
+        });
+    }
+});
+
 const server = https.createServer(options, app);
 const wss = new WebSocket.Server({ server });
 
