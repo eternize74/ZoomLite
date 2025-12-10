@@ -877,15 +877,24 @@ function downloadMinutes(minutes, roomId) {
   const timeStr = now.toTimeString().slice(0, 5).replace(':', '-'); // HH-MM
   const filename = `회의록_${roomId}_${dateStr}_${timeStr}.md`;
 
-  const blob = new Blob([minutes], { type: 'text/markdown;charset=utf-8' });
+  // UTF-8 BOM 추가하여 한글 깨짐 방지
+  const BOM = '\uFEFF';
+  const blob = new Blob([BOM + minutes], { type: 'text/markdown;charset=utf-8' });
+
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
+  a.style.display = 'none';
   a.href = url;
   a.download = filename;
+
   document.body.appendChild(a);
   a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+
+  // 정리
+  setTimeout(() => {
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }, 100);
 
   console.log(`[회의록] 다운로드 완료: ${filename}`);
 }
